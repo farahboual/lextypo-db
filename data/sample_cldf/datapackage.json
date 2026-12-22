@@ -1,0 +1,49 @@
+{
+  "dc:title": "LexTypo-DB Sample Comparative Wordlist (Oceanic & Comparative)",
+  "dc:description": "A curated CLDF Wordlist sample demonstrating colexification patterns across Austronesian (Oceanic) and Indo-European languages.",
+  "dc:license": "https://creativecommons.org/licenses/by/4.0/",
+  "rdf:ID": "lextypo-sample-cldf",
+  "tables": [
+    {
+      "url": "languages.csv",
+      "tableSchema": {
+        "columns": [
+          {"name": "ID", "datatype": "string"},
+          {"name": "Name", "datatype": "string"},
+          {"name": "Glottocode", "datatype": "string"},
+          {"name": "ISO639P3code", "datatype": "string"},
+          {"name": "Family", "datatype": "string"},
+          {"name": "Latitude", "datatype": "number"},
+          {"name": "Longitude", "datatype": "number"}
+        ],
+        "primaryKey": "ID"
+      }
+    },
+    {
+      "url": "parameters.csv",
+      "tableSchema": {
+        "columns": [
+          {"name": "ID", "datatype": "string"},
+          {"name": "Name", "datatype": "string"},
+          {"name": "Concepticon_ID", "datatype": "string"},
+          {"name": "Semantic_Field", "datatype": "string"}
+        ],
+        "primaryKey": "ID"
+      }
+    },
+    {
+      "url": "forms.csv",
+      "tableSchema": {
+        "columns": [
+          {"name": "ID", "datatype": "string"},
+          {"name": "Language_ID", "datatype": "string"},
+          {"name": "Parameter_ID", "datatype": "string"},
+          {"name": "Form", "datatype": "string"},
+          {"name": "IPA", "datatype": "string"},
+          {"name": "Source", "datatype": "string"}
+        ],
+        "primaryKey": "ID"
+      }
+    }
+  ]
+}

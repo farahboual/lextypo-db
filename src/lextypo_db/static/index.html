@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LexTypo-DB — Comparative Lexical &amp; Colexification Explorer</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 1.25rem 2rem;
+    }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    header p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.95rem; }
+    main { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.25rem; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+    }
+    .stat-card .num { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
+    .stat-card .label { font-size: 0.85rem; color: var(--muted); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+      align-items: center;
+    }
+    select, input, button {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.9rem;
+      background: var(--card);
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      cursor: pointer;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+    .pair-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+    }
+    .pair-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.75rem;
+    }
+    .pair-title { font-weight: 600; font-size: 1.05rem; }
+    .badge {
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .ipa { font-family: "DejaVu Sans", "Segoe UI", sans-serif; color: #0f766e; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>LexTypo-DB</h1>
+    <p>FAIR Comparative Lexical Database &amp; Colexification Explorer (CLDF)</p>
+  </header>
+  <main>
+    <section class="stats" id="stats"></section>
+    <section class="controls">
+      <label>
+        Family:
+        <select id="familyFilter">
+          <option value="">All families</option>
+          <option value="Austronesian">Austronesian</option>
+          <option value="Indo-European">Indo-European</option>
+        </select>
+      </label>
+      <label>
+        Min languages:
+        <input id="minLangs" type="number" min="1" value="1" style="width: 70px;" />
+      </label>
+      <button onclick="loadColexifications()">Filter</button>
+    </section>
+    <section class="grid" id="results"></section>
+  </main>
+  <script>
+    async function loadStats() {
+      const res = await fetch("/stats");
+      const data = await res.json();
+      document.getElementById("stats").innerHTML = `
+        <div class="stat-card"><div class="num">${data.languages}</div><div class="label">Languages</div></div>
+        <div class="stat-card"><div class="num">${data.concepts}</div><div class="label">Concepts</div></div>
+        <div class="stat-card"><div class="num">${data.forms}</div><div class="label">Attested Forms</div></div>
+      `;
+    }
+
+    async function loadColexifications() {
+      const family = document.getElementById("familyFilter").value;
+      const minLangs = document.getElementById("minLangs").value || 1;
+      const params = new URLSearchParams({ min_languages: minLangs });
+      if (family) params.set("family", family);
+
+      const res = await fetch(`/colexifications?${params.toString()}`);
+      const pairs = await res.json();
+      const container = document.getElementById("results");
+      if (!pairs.length) {
+        container.innerHTML = "<p>No colexifications match the current filter.</p>";
+        return;
+      }
+      container.innerHTML = pairs.map(p => `
+        <div class="pair-card">
+          <div class="pair-header">
+            <div class="pair-title">${p.concept_a_name} ↔ ${p.concept_b_name}</div>
+            <span class="badge">${p.language_count} language(s) · ${p.family_count} family</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Language</th><th>Family</th><th>Form</th><th>IPA</th><th>Source</th></tr>
+            </thead>
+            <tbody>
+              ${p.attestations.map(a => `
+                <tr>
+                  <td>${a.language_name}</td>
+                  <td>${a.family || "—"}</td>
+                  <td>${a.form}</td>
+                  <td class="ipa">/${a.ipa}/</td>
+                  <td>${a.source}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `).join("");
+    }
+
+    loadStats();
+    loadColexifications();
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+ID,Name,Concepticon_ID,Semantic_Field
+HAND,hand,1277,Body
+ARM,arm,1673,Body
+TREE,tree,906,Nature
+WOOD,wood,1803,Nature
+SUN,sun,1343,Nature
+DAY,day,1430,Time
+WATER,water,948,Nature
+RIVER,river,642,Nature
+EYE,eye,1248,Body
+FACE,face,1249,Body
+FIRE,fire,221,Nature
+FIREWOOD,firewood,1804,Nature

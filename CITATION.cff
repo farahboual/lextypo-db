@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "LexTypo-DB: FAIR Comparative Lexical Database and Colexification Explorer"
+authors:
+  - family-names: Bouali
+    given-names: Farah
+    email: farah.bouali@enicar.ucar.tn
+version: 0.1.0
+date-released: 2026-12-22
+license: MIT
+keywords:
+  - historical linguistics
+  - lexical typology
+  - colexification
+  - CLDF
+  - FAIR data
