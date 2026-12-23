@@ -96,3 +96,72 @@ def compute_colexifications(
 
     results.sort(key=lambda p: (-p.language_count, p.concept_a_name, p.concept_b_name))
     return results
+
+
+def _levenshtein(a: str, b: str) -> int:
+    """Compute Levenshtein edit distance between two strings."""
+    if len(a) < len(b):
+        return _levenshtein(b, a)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a):
+        curr = [i + 1]
+        for j, cb in enumerate(b):
+            curr.append(min(prev[j + 1] + 1, curr[j] + 1, prev[j] + (ca != cb)))
+        prev = curr
+    return prev[-1]
+
+
+def ipa_similarity(ipa_a: str, ipa_b: str) -> float:
+    """Return normalized Levenshtein similarity in [0.0, 1.0] between two IPA strings."""
+    max_len = max(len(ipa_a), len(ipa_b))
+    if max_len == 0:
+        return 1.0
+    return round(1.0 - (_levenshtein(ipa_a, ipa_b) / max_len), 3)
+
+
+@dataclass
+class CognatePair:
+    """A pair of attested forms for the same concept with high phonetic similarity."""
+
+    language_a: str
+    ipa_a: str
+    form_a: str
+    language_b: str
+    ipa_b: str
+    form_b: str
+    similarity: float
+
+
+def find_cognate_candidates(
+    session: Session,
+    concept_id: str,
+    min_similarity: float = 0.5,
+) -> list[CognatePair]:
+    """Find phonetically similar forms for a given concept across languages."""
+    forms = (
+        session.query(LexicalForm)
+        .options(joinedload(LexicalForm.language))
+        .filter(LexicalForm.concept_id == concept_id)
+        .all()
+    )
+    candidates: list[CognatePair] = []
+    for lf_a, lf_b in combinations(forms, 2):
+        if lf_a.language_id == lf_b.language_id:
+            continue
+        sim = ipa_similarity(lf_a.ipa, lf_b.ipa)
+        if sim >= min_similarity:
+            candidates.append(
+                CognatePair(
+                    language_a=lf_a.language.name,
+                    ipa_a=lf_a.ipa,
+                    form_a=lf_a.form,
+                    language_b=lf_b.language.name,
+                    ipa_b=lf_b.ipa,
+                    form_b=lf_b.form,
+                    similarity=sim,
+                )
+            )
+    candidates.sort(key=lambda c: -c.similarity)
+    return candidates

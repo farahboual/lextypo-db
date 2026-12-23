@@ -1,0 +1,5 @@
+ID,Language_ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Source
+ex1,tahitian,Ua ite au i te tāne,Ua ite au i te tāne,PRF see 1SG OBJ ART man,I saw the man,Lazard1999
+ex2,maori,Kua kite au i te tangata,Kua kite au i te tangata,PRF see 1SG OBJ ART person,I saw the person,Bauer1993
+ex3,samoan,Ua ou vaʻai i le tamāloa,Ua ou vaʻai i le tamāloa,PRF 1SG see OBL ART man,I saw the man,Mosel1992
+ex4,french,J'ai vu l'homme,Je ai vu le homme,1SG AUX.1SG see.PTCP ART man,I saw the man,ConveQsSample

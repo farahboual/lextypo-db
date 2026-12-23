@@ -46,3 +46,15 @@ def test_api_endpoints():
     forms = client.get("/forms?concept=HAND&language=tahitian").json()
     assert len(forms) == 1
     assert forms[0]["ipa"] == "ɾima"
+
+    cognates = client.get("/cognates?concept=HAND&min_similarity=0.5").json()
+    assert len(cognates) >= 1
+    assert cognates[0]["similarity"] >= 0.5
+
+    assert client.get("/export/colexifications?format=csv").status_code == 200
+    assert client.get("/export/colexifications?format=jsonld").status_code == 200
+    assert client.get("/export/colexifications?format=graphml").status_code == 200
+
+    examples = client.get("/examples").json()
+    assert len(examples) >= 4
+    assert examples[0]["aligned"] is True

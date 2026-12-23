@@ -1,15 +1,19 @@
 """FastAPI backend for LexTypo-DB."""
 
 from contextlib import asynccontextmanager
+import csv
+import io
+import json
 from pathlib import Path
 from typing import Optional
+from xml.sax.saxutils import escape
 
 from fastapi import Depends, FastAPI, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
-from lextypo_db.colex import compute_colexifications
+from lextypo_db.colex import compute_colexifications, find_cognate_candidates
 from lextypo_db.ingest import ingest_cldf_directory
 from lextypo_db.models import Concept, Language, LexicalForm, create_db_engine, get_session_factory
 
@@ -95,6 +99,16 @@ class ColexPairOut(BaseModel):
     language_count: int
     family_count: int
     attestations: list[ColexEvidenceOut]
+
+
+class CognatePairOut(BaseModel):
+    language_a: str
+    ipa_a: str
+    form_a: str
+    language_b: str
+    ipa_b: str
+    form_b: str
+    similarity: float
 
 
 @app.get("/", include_in_schema=False)
@@ -220,3 +234,125 @@ def get_colexifications(
         )
         for p in pairs
     ]
+
+
+@app.get("/cognates", response_model=list[CognatePairOut])
+def get_cognates(
+    concept: str = Query(..., description="Concept ID (e.g. HAND)"),
+    min_similarity: float = Query(default=0.5, ge=0.0, le=1.0),
+    db: Session = Depends(get_db),
+):
+    """Find phonetically similar cognate candidates for a concept across languages."""
+    pairs = find_cognate_candidates(db, concept_id=concept.upper(), min_similarity=min_similarity)
+    return [
+        CognatePairOut(
+            language_a=c.language_a,
+            ipa_a=c.ipa_a,
+            form_a=c.form_a,
+            language_b=c.language_b,
+            ipa_b=c.ipa_b,
+            form_b=c.form_b,
+            similarity=c.similarity,
+        )
+        for c in pairs
+    ]
+
+
+@app.get("/export/colexifications")
+def export_colexifications(
+    format: str = Query(default="csv", pattern="^(csv|jsonld|graphml)$"),
+    family: Optional[str] = None,
+    min_languages: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+):
+    """Export colexification network in CSV, JSON-LD (FAIR), or GraphML format."""
+    pairs = compute_colexifications(db, family=family, min_languages=min_languages)
+
+    if format == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["concept_a", "concept_b", "language_count", "family_count", "languages"])
+        for p in pairs:
+            langs = "; ".join(f"{a.language_name} ({a.ipa})" for a in p.attestations)
+            writer.writerow([p.concept_a_name, p.concept_b_name, p.language_count, p.family_count, langs])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=colexifications.csv"},
+        )
+
+    if format == "jsonld":
+        payload = {
+            "@context": {"@vocab": "https://schema.org/", "cldf": "http://cldf.clld.org/v1.0/terms.rdf#"},
+            "@type": "Dataset",
+            "name": "LexTypo-DB Colexifications",
+            "distribution": [
+                {
+                    "conceptA": p.concept_a_name,
+                    "conceptB": p.concept_b_name,
+                    "languageCount": p.language_count,
+                    "familyCount": p.family_count,
+                }
+                for p in pairs
+            ],
+        }
+        return Response(
+            content=json.dumps(payload, ensure_ascii=False, indent=2),
+            media_type="application/ld+json",
+            headers={"Content-Disposition": "attachment; filename=colexifications.jsonld"},
+        )
+
+    # GraphML
+    nodes = {}
+    edges_xml = []
+    for p in pairs:
+        nodes[p.concept_a_id] = p.concept_a_name
+        nodes[p.concept_b_id] = p.concept_b_name
+        edges_xml.append(
+            f'    <edge source="{escape(p.concept_a_id)}" target="{escape(p.concept_b_id)}">'
+            f'<data key="weight">{p.language_count}</data></edge>'
+        )
+    nodes_xml = [
+        f'    <node id="{escape(nid)}"><data key="label">{escape(name)}</data></node>'
+        for nid, name in sorted(nodes.items())
+    ]
+    graphml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">\n'
+        '  <key id="label" for="node" attr.name="label" attr.type="string"/>\n'
+        '  <key id="weight" for="edge" attr.name="weight" attr.type="int"/>\n'
+        '  <graph id="colexifications" edgedefault="undirected">\n'
+        + "\n".join(nodes_xml + edges_xml)
+        + "\n  </graph>\n</graphml>\n"
+    )
+    return Response(
+        content=graphml,
+        media_type="application/xml",
+        headers={"Content-Disposition": "attachment; filename=colexifications.graphml"},
+    )
+
+
+@app.get("/examples")
+def list_examples():
+    """Return parallel grammar examples with Leipzig Glossing word-level alignment."""
+    examples_file = DEFAULT_CLDF_DIR / "examples.csv"
+    if not examples_file.exists():
+        return []
+    results = []
+    with examples_file.open("r", encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            words = row["Analyzed_Word"].split()
+            glosses = row["Gloss"].split()
+            results.append(
+                {
+                    "id": row["ID"],
+                    "language_id": row["Language_ID"],
+                    "primary_text": row["Primary_Text"],
+                    "words": words,
+                    "glosses": glosses,
+                    "aligned": len(words) == len(glosses),
+                    "translation": row["Translated_Text"],
+                    "source": row["Source"],
+                }
+            )
+    return results
