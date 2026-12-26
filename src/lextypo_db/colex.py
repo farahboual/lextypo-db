@@ -26,10 +26,13 @@ class ColexificationPair:
 
     concept_a_id: str
     concept_a_name: str
+    concept_a_field: str | None
     concept_b_id: str
     concept_b_name: str
+    concept_b_field: str | None
     language_count: int
     family_count: int
+    distinct_forms: int
     attestations: list[ColexificationEvidence]
 
 
@@ -54,12 +57,14 @@ def compute_colexifications(
 
     pair_evidence: dict[tuple[str, str], dict[str, ColexificationEvidence]] = defaultdict(dict)
     concept_names: dict[str, str] = {}
+    concept_fields: dict[str, str | None] = {}
 
     for (_lang_id, _ipa), group in by_lang_ipa.items():
         # Deduplicate concepts in the same (language, ipa) bucket
         unique_by_concept: dict[str, LexicalForm] = {}
         for lf in group:
             concept_names[lf.concept_id] = lf.concept.name
+            concept_fields[lf.concept_id] = lf.concept.semantic_field
             unique_by_concept.setdefault(lf.concept_id, lf)
 
         if len(unique_by_concept) < 2:
@@ -82,14 +87,18 @@ def compute_colexifications(
             continue
         attestations = sorted(lang_map.values(), key=lambda x: x.language_name)
         families = {a.family for a in attestations if a.family}
+        distinct_ipa = {a.ipa for a in attestations}
         results.append(
             ColexificationPair(
                 concept_a_id=cid_a,
                 concept_a_name=concept_names[cid_a],
+                concept_a_field=concept_fields.get(cid_a),
                 concept_b_id=cid_b,
                 concept_b_name=concept_names[cid_b],
+                concept_b_field=concept_fields.get(cid_b),
                 language_count=len(attestations),
                 family_count=len(families),
+                distinct_forms=len(distinct_ipa),
                 attestations=attestations,
             )
         )

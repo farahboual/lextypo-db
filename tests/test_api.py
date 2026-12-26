@@ -58,3 +58,13 @@ def test_api_endpoints():
     examples = client.get("/examples").json()
     assert len(examples) >= 4
     assert examples[0]["aligned"] is True
+
+    parsed = client.post(
+        "/parse-fieldnotes",
+        json={"text": "Tahitian: rima 'hand, arm' /ɾima/ [Fieldnotes2026]"},
+    ).json()
+    assert len(parsed) == 2
+    assert parsed[0]["ipa"] == "ɾima"
+
+    approved = client.post("/forms/approve", json=parsed).json()
+    assert approved["added"] == 2

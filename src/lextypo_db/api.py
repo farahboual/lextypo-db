@@ -14,8 +14,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
 from lextypo_db.colex import compute_colexifications, find_cognate_candidates
-from lextypo_db.ingest import ingest_cldf_directory
+from lextypo_db.ingest import ingest_cldf_directory, normalize_text
 from lextypo_db.models import Concept, Language, LexicalForm, create_db_engine, get_session_factory
+from lextypo_db.parser import parse_fieldnotes
 
 DEFAULT_CLDF_DIR = Path(__file__).resolve().parents[2] / "data" / "sample_cldf"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -94,11 +95,35 @@ class ColexEvidenceOut(BaseModel):
 class ColexPairOut(BaseModel):
     concept_a_id: str
     concept_a_name: str
+    concept_a_field: Optional[str] = None
     concept_b_id: str
     concept_b_name: str
+    concept_b_field: Optional[str] = None
     language_count: int
     family_count: int
+    distinct_forms: int
     attestations: list[ColexEvidenceOut]
+
+
+class FieldnoteRequest(BaseModel):
+    text: str
+
+
+class ParsedCandidateOut(BaseModel):
+    language_name: str
+    concept_name: str
+    form: str
+    ipa: str
+    source: str
+    confidence: float
+
+
+class ApproveFormIn(BaseModel):
+    language_name: str
+    concept_name: str
+    form: str
+    ipa: str
+    source: str
 
 
 class CognatePairOut(BaseModel):
@@ -216,10 +241,13 @@ def get_colexifications(
         ColexPairOut(
             concept_a_id=p.concept_a_id,
             concept_a_name=p.concept_a_name,
+            concept_a_field=p.concept_a_field,
             concept_b_id=p.concept_b_id,
             concept_b_name=p.concept_b_name,
+            concept_b_field=p.concept_b_field,
             language_count=p.language_count,
             family_count=p.family_count,
+            distinct_forms=p.distinct_forms,
             attestations=[
                 ColexEvidenceOut(
                     language_id=a.language_id,
@@ -356,3 +384,59 @@ def list_examples():
                 }
             )
     return results
+
+
+@app.post("/parse-fieldnotes", response_model=list[ParsedCandidateOut])
+def parse_fieldnotes_endpoint(payload: FieldnoteRequest):
+    """Extract structured CLDF form candidates from raw fieldnotes for human review."""
+    candidates = parse_fieldnotes(payload.text)
+    return [
+        ParsedCandidateOut(
+            language_name=c.language_name,
+            concept_name=c.concept_name,
+            form=c.form,
+            ipa=c.ipa,
+            source=c.source,
+            confidence=c.confidence,
+        )
+        for c in candidates
+    ]
+
+
+@app.post("/forms/approve")
+def approve_forms(items: list[ApproveFormIn], db: Session = Depends(get_db)):
+    """Persist human-reviewed lexical forms into the database."""
+    added = 0
+    for item in items:
+        lang_name = normalize_text(item.language_name)
+        concept_name = normalize_text(item.concept_name)
+
+        lang = db.query(Language).filter(Language.name.ilike(lang_name)).first()
+        if not lang:
+            lang_id = lang_name.lower().replace(" ", "_")
+            lang = Language(id=lang_id, name=lang_name)
+            db.add(lang)
+            db.flush()
+
+        concept = db.query(Concept).filter(Concept.name.ilike(concept_name)).first()
+        if not concept:
+            concept_id = concept_name.upper().replace(" ", "_")
+            concept = Concept(id=concept_id, name=concept_name)
+            db.add(concept)
+            db.flush()
+
+        form_id = f"hitl_{db.query(LexicalForm).count() + 1}_{lang.id}_{concept.id}"
+        db.add(
+            LexicalForm(
+                id=form_id,
+                language_id=lang.id,
+                concept_id=concept.id,
+                form=normalize_text(item.form),
+                ipa=normalize_text(item.ipa),
+                source=normalize_text(item.source),
+            )
+        )
+        added += 1
+
+    db.commit()
+    return {"added": added}

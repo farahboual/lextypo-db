@@ -167,6 +167,7 @@
       <button class="tab-btn" onclick="switchTab('cognates', this)">Cognate Similarity</button>
       <button class="tab-btn" onclick="switchTab('grammar', this)">Parallel Grammar</button>
       <button class="tab-btn" onclick="switchTab('forms', this)">Browse All Forms</button>
+      <button class="tab-btn" onclick="switchTab('parser', this)">Fieldnote Parser (HITL)</button>
     </div>
 
     <!-- Tab 1: Colexifications -->
@@ -227,6 +228,22 @@
       </section>
       <section class="card" id="formsList"></section>
     </div>
+
+    <!-- Tab 5: Fieldnote Parser (HITL) -->
+    <div id="tab-parser" class="tab-panel">
+      <section class="card" style="margin-bottom: 1rem;">
+        <p style="margin-top:0; font-size:0.9rem; color:var(--muted);">
+          Paste raw fieldnotes or dictionary lines (e.g. <code>Tahitian: rima 'hand, arm' /ɾima/ [Fieldnotes2026]</code>) to extract CLDF candidates for human review before saving.
+        </p>
+        <textarea id="fieldnoteInput" rows="4" style="width:100%; padding:0.6rem; border:1px solid var(--border); border-radius:3px; font-family:monospace; font-size:0.86rem;">Tahitian: rima 'hand, arm' /ɾima/ [Fieldnotes2026]
+Samoan: vai 'water, river' /vai/ [Fieldnotes2026]</textarea>
+        <div style="margin-top:0.75rem; display:flex; gap:0.5rem;">
+          <button class="primary" onclick="parseFieldnotes()">Extract Candidates</button>
+          <button onclick="approveSelected()">Approve &amp; Save to DB</button>
+        </div>
+      </section>
+      <section class="card" id="parsedResults">Click "Extract Candidates" to preview structured CLDF rows.</section>
+    </div>
   </main>
 
   <script>
@@ -275,7 +292,7 @@
         <div class="card">
           <div class="pair-header">
             <div class="pair-title">${p.concept_a_name} ↔ ${p.concept_b_name}</div>
-            <span class="badge">${p.language_count} language(s) · ${p.family_count} family</span>
+            <span class="badge">${p.language_count} language(s) · ${p.distinct_forms} distinct form(s) · ${p.family_count} family</span>
           </div>
           <table>
             <thead>
@@ -297,13 +314,24 @@
       `).join("");
     }
 
+    function fieldColor(field) {
+      if (field === "Body") return "#8c2d19";
+      if (field === "Nature") return "#1b5e54";
+      if (field === "Time") return "#8a6d1b";
+      return "#475569";
+    }
+
     function renderGraph(pairs) {
       if (typeof cytoscape === "undefined") return;
       const nodesMap = new Map();
       const edges = [];
       pairs.forEach(p => {
-        nodesMap.set(p.concept_a_id, { data: { id: p.concept_a_id, label: p.concept_a_name } });
-        nodesMap.set(p.concept_b_id, { data: { id: p.concept_b_id, label: p.concept_b_name } });
+        nodesMap.set(p.concept_a_id, {
+          data: { id: p.concept_a_id, label: p.concept_a_name, color: fieldColor(p.concept_a_field) }
+        });
+        nodesMap.set(p.concept_b_id, {
+          data: { id: p.concept_b_id, label: p.concept_b_name, color: fieldColor(p.concept_b_field) }
+        });
         edges.push({
           data: {
             id: `${p.concept_a_id}-${p.concept_b_id}`,
@@ -320,7 +348,7 @@
           {
             selector: "node",
             style: {
-              "background-color": "#8c2d19",
+              "background-color": "data(color)",
               "label": "data(label)",
               "color": "#0f172a",
               "font-size": "12px",
@@ -427,6 +455,59 @@
           </table>
         </div>
       `).join("");
+    }
+
+    let latestCandidates = [];
+
+    async function parseFieldnotes() {
+      const text = document.getElementById("fieldnoteInput").value;
+      const res = await fetch("/parse-fieldnotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+      latestCandidates = await res.json();
+      const el = document.getElementById("parsedResults");
+      if (!latestCandidates.length) {
+        el.innerHTML = "<p>No candidates matched. Use format: <code>Language: form 'concept1, concept2' /ipa/ [Source]</code></p>";
+        return;
+      }
+      el.innerHTML = `
+        <table>
+          <thead>
+            <tr><th>Approve</th><th>Language</th><th>Concept</th><th>Form</th><th>IPA</th><th>Source</th><th>Confidence</th></tr>
+          </thead>
+          <tbody>
+            ${latestCandidates.map((c, idx) => `
+              <tr>
+                <td><input type="checkbox" class="hitl-check" data-idx="${idx}" checked /></td>
+                <td>${c.language_name}</td>
+                <td>${c.concept_name}</td>
+                <td>${c.form}</td>
+                <td class="ipa">/${c.ipa}/</td>
+                <td>${c.source}</td>
+                <td><span class="badge">${(c.confidence * 100).toFixed(0)}%</span></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function approveSelected() {
+      const selected = [];
+      document.querySelectorAll(".hitl-check:checked").forEach(cb => {
+        selected.push(latestCandidates[Number(cb.dataset.idx)]);
+      });
+      if (!selected.length) return;
+      const res = await fetch("/forms/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(selected)
+      });
+      const data = await res.json();
+      document.getElementById("parsedResults").innerHTML = `<p><strong>Saved ${data.added} form(s)</strong> to the database.</p>`;
+      loadStats();
     }
 
     loadStats();
